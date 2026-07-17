@@ -1,0 +1,41 @@
+.PHONY: help build up down logs test lint clean dashboard
+
+help:
+	@echo 'Usage: make [target]'
+	@echo 'Targets:'
+	@echo '  build     Build Docker images'
+	@echo '  up        Start all services'
+	@echo '  down      Stop all services'
+	@echo '  logs      Show logs'
+	@echo '  test      Run tests'
+	@echo '  init      Initialize project'
+	@echo '  demo      Run demo'
+	@echo '  dashboard Open dashboard'
+
+build:
+	docker-compose build
+
+up:
+	docker-compose up -d
+
+down:
+	docker-compose down
+
+logs:
+	docker-compose logs -f
+
+test:
+	docker-compose exec api python -m pytest tests/ -v
+
+init:
+	cp .env.example .env
+	make build
+	make up
+	@echo "System ready at http://localhost"
+
+demo:
+	curl -X POST "http://localhost:8000/admin/import-csv" -H "X-ADMIN-TOKEN: changeme" -F "file=@./data/example_usage.csv"
+	curl -X POST "http://localhost:8000/admin/train" -H "X-ADMIN-TOKEN: changeme"
+
+dashboard:
+	@python -c "import webbrowser; webbrowser.open('http://localhost')" 2>/dev/null || echo "Visit http://localhost"

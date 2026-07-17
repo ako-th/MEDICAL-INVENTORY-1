@@ -1,0 +1,84 @@
+.PHONY: help build up down logs test lint clean dashboard
+
+help: ## Show this help message
+	@echo 'Usage: make [target]'
+	@echo ''
+	@echo 'Targets:'
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+build: ## Build Docker images
+	docker-compose build
+
+up: ## Start all services
+	docker-compose up -d
+
+down: ## Stop all services
+	docker-compose down
+
+logs: ## Show logs
+	docker-compose logs -f
+
+dashboard-logs: ## Show dashboard logs only
+	docker-compose logs -f dashboard
+
+test: ## Run tests
+	docker-compose exec api python -m pytest tests/ -v
+
+test-local: ## Run tests locally (requires local Python setup)
+	python -m pytest tests/ -v
+
+lint: ## Run linting
+	docker-compose exec api python -m flake8 . --max-line-length=120 --ignore=E203,W503
+
+clean: ## Clean up containers and volumes
+	docker-compose down -v
+	docker system prune -f
+
+init: ## Initialize project (first time setup)
+	cp .env.example .env
+	make build
+	make up
+	@echo "Waiting for services to be ready..."
+	sleep 15
+	@echo "System is ready!"
+	@echo "🏥 Dashboard: http://localhost (or http://localhost:8501)"
+	@echo "📚 API Docs: http://localhost/api/docs (or http://localhost:8000/docs)"
+
+demo: ## Run demo with dashboard
+	@echo "Importing example data..."
+	curl -X POST "http://localhost/api/admin/import-csv" \
+		-H "X-ADMIN-TOKEN: changeme" \
+		-F "file=@./data/example_usage.csv"
+	@echo "\nTraining models..."
+	curl -X POST "http://localhost/api/admin/train" \
+		-H "X-ADMIN-TOKEN: changeme"
+	@echo "\nDemo complete! Visit the dashboard at http://localhost"
+
+check-health: ## Check service health
+	curl -f http://localhost/_health || exit 1
+	curl -f http://localhost:8501/_stcore/health || exit 1
+
+dashboard: ## Open dashboard in browser
+	@echo "Opening dashboard..."
+	@python -c "import webbrowser; webbrowser.open('http://localhost')" 2>/dev/null || echo "Please visit http://localhost"
+
+dashboard-dev: ## Run dashboard in development mode
+	cd dashboard && streamlit run app.py --server.port=8501 --server.address=0.0.0.0
+
+build-dashboard: ## Build dashboard image only
+	docker-compose build dashboard
+
+restart-dashboard: ## Restart dashboard service
+	docker-compose restart dashboard
+
+backup-db: ## Backup database
+	docker-compose exec db pg_dump -U postgres medical_inventory > backup_$(shell date +%Y%m%d_%H%M%S).sql
+
+restore-db: ## Restore database (usage: make restore-db FILE=backup.sql)
+	docker-compose exec -T db psql -U postgres medical_inventory < $(FILE)
+
+dev-setup: ## Setup development environment
+	pip install -r api/requirements.txt
+	pip install -r dashboard/requirements.txt
+	@echo "Development environment ready!"
+	@echo "Run 'make dashboard-dev' to start dashboard in development mode"
